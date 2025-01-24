@@ -6,15 +6,19 @@ cc_library {
     name: "liburingutils",
 
     srcs: [
-        "src/LibUringUtils.cpp",
+        "src/IOUringSocketHandler.cpp",
     ],
 
     cflags: ["-Werror"],
 
     export_include_dirs: ["include"],
 
+    static_libs: [
+        "liburing",
+    ],
     shared_libs: [
         "libbase",
+        "liblog",
     ],
 
     tidy: true,
@@ -32,10 +36,13 @@ cc_library {
 }
 
 cc_test {
-    name: "liburingutils_tests",
+    name: "IOUringSocketHandler_tests",
     test_suites: ["device-tests"],
     srcs: [
-        "src/LibUringUtils_test.cpp",
+        "src/IOUringSocketHandler_test.cpp",
+    ],
+    static_libs: [
+        "liburing",
     ],
     shared_libs: [
         "liburingutils",

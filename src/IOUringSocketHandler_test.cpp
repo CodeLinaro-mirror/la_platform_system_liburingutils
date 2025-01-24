@@ -14,15 +14,18 @@
  * limitations under the License.
  */
 
-#ifndef __LIBURING_UTILS_H
-#define __LIBURING_UTILS_H
+#include <IOUringSocketHandler/IOUringSocketHandler.h>
 
-class LibUringUtils {
+#include <gtest/gtest.h>
+
+class IOUringSocketHandlerTest : public testing::Test {
 public:
-    static bool isIouringEnabled();
-
-private:
-    static bool isIouringSupportedByKernel();
+    void testIsIouringEnabled(bool expectedResult) {
+        EXPECT_EQ(IOUringSocketHandler::isIouringEnabled(), expectedResult);
+    }
 };
 
-#endif
+TEST_F(IOUringSocketHandlerTest, ReturnsIouringNotEnabled) {
+    // TODO: b/385143770 - Change this behavior to check the OS version and Liburing version.
+    testIsIouringEnabled(false);
+}
