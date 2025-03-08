@@ -1,0 +1,43 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_library {
+    name: "liburingutils",
+
+    srcs: [
+        "src/LibUringUtils.cpp",
+    ],
+
+    cflags: ["-Werror"],
+
+    export_include_dirs: ["include"],
+
+    shared_libs: [
+        "libbase",
+    ],
+
+    tidy: true,
+    tidy_checks: [
+        "-*",
+        "cert-*",
+        "clang-analyzer-security*",
+        "android-*",
+    ],
+    tidy_checks_as_errors: [
+        "cert-*",
+        "clang-analyzer-security*",
+        "android-*",
+    ],
+}
+
+cc_test {
+    name: "liburingutils_tests",
+    test_suites: ["device-tests"],
+    srcs: [
+        "src/LibUringUtils_test.cpp",
+    ],
+    shared_libs: [
+        "liburingutils",
+    ],
+}
