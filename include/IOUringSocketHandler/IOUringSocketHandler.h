@@ -60,7 +60,7 @@ public:
 
     // Allocate 'num_buffers' of size 'buf_size'
     //
-    // num_buffers: The number of buffers to allocate.
+    // num_buffers: The number of buffers to allocate - Should be power of 2.
     // buf_size: The size of each buffer in bytes.
     //
     // This function allocates a set of buffers that will be used for I/O operations

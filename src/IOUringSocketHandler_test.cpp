@@ -20,12 +20,59 @@
 
 class IOUringSocketHandlerTest : public testing::Test {
 public:
-    void testIsIouringEnabled(bool expectedResult) {
-        EXPECT_EQ(IOUringSocketHandler::isIouringEnabled(), expectedResult);
+    bool IsIouringEnabled() {
+        return IOUringSocketHandler::isIouringEnabled();
     }
+
+protected:
+    std::unique_ptr<IOUringSocketHandler> handler_;
+    void InitializeHandler(int socket_fd = 1);
+    int queue_depth_ = 10;
 };
 
-TEST_F(IOUringSocketHandlerTest, ReturnsIouringNotEnabled) {
-    // TODO: b/385143770 - Change this behavior to check the OS version and Liburing version.
-    testIsIouringEnabled(false);
+void IOUringSocketHandlerTest::InitializeHandler(int socket_fd) {
+    handler_ = std::make_unique<IOUringSocketHandler>(socket_fd);
+}
+
+TEST_F(IOUringSocketHandlerTest, SetupIoUring) {
+    if (!IsIouringEnabled()) {
+        return;
+    }
+    InitializeHandler();
+    EXPECT_TRUE(handler_->SetupIoUring(queue_depth_));
+}
+
+TEST_F(IOUringSocketHandlerTest, AllocateAndRegisterBuffers) {
+    if (!IsIouringEnabled()) {
+        return;
+    }
+    InitializeHandler();
+    EXPECT_TRUE(handler_->SetupIoUring(queue_depth_));
+    EXPECT_TRUE(handler_->AllocateAndRegisterBuffers(8, 4096));
+}
+
+TEST_F(IOUringSocketHandlerTest, MultipleAllocateAndRegisterBuffers) {
+    if (!IsIouringEnabled()) {
+        return;
+    }
+    InitializeHandler();
+
+    EXPECT_TRUE(handler_->SetupIoUring(queue_depth_));
+
+    EXPECT_TRUE(handler_->AllocateAndRegisterBuffers(4, 4096));
+    handler_->DeRegisterBuffers();
+
+    EXPECT_TRUE(handler_->AllocateAndRegisterBuffers(2, 1024*1024L));
+    handler_->DeRegisterBuffers();
+
+    EXPECT_TRUE(handler_->AllocateAndRegisterBuffers(32, 1024));
+    handler_->DeRegisterBuffers();
+
+    // num_buffers should be power of 2
+    EXPECT_FALSE(handler_->AllocateAndRegisterBuffers(5, 4096));
+}
+
+int main(int argc, char** argv) {
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

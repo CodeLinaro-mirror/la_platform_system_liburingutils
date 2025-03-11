@@ -115,6 +115,7 @@ bool IOUringSocketHandler::RegisterBuffers() {
 void IOUringSocketHandler::DeRegisterBuffers() {
     if (registered_buffers_) {
         io_uring_free_buf_ring(&mCtx->ring, br_, num_buffers_, bgid_);
+        registered_buffers_ = false;
     }
     buffers_.clear();
     num_buffers_ = 0;
