@@ -36,6 +36,13 @@ cc_library {
         "clang-analyzer-security*",
         "android-*",
     ],
+
+    min_sdk_version: "30",
+
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.os.statsd",
+    ],
 }
 
 cc_test {
