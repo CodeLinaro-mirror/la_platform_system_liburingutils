@@ -58,3 +58,18 @@ cc_test {
         "liblog",
     ],
 }
+
+cc_benchmark {
+    name: "IOUringSocketHandler_benchmark",
+    srcs: ["src/IOUringSocketHandlerBenchmark.cpp"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+    static_libs: [
+        "liburing",
+        "liburingutils",
+    ],
+
+    cflags: ["-Werror"],
+}
