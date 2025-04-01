@@ -139,7 +139,7 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
         LOG(ERROR) << "io_uring_queue_init_params failed with ret: " << ret;
         return false;
     } else {
-        LOG(INFO) << "io_uring_queue_init_params success";
+        LOG(DEBUG) << "io_uring_queue_init_params success";
     }
 
     ring_setup_ = true;
