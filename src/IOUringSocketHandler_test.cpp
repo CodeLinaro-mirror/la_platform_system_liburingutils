@@ -93,7 +93,7 @@ bool IOUringSocketHandlerTest::CreateServerSocket() {
 
     int on = 1;
     if (setsockopt(sock_recv, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on))) {
-        return -1;
+        return false;
     }
 
     sock_recv_ = sock_recv;
