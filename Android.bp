@@ -51,11 +51,17 @@ cc_test {
     srcs: [
         "src/IOUringSocketHandler_test.cpp",
     ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
     static_libs: [
         "liburing",
         "liburingutils",
-        "libbase",
-        "liblog",
     ],
 }
 
@@ -70,6 +76,8 @@ cc_benchmark {
         "liburing",
         "liburingutils",
     ],
-
-    cflags: ["-Werror"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
 }

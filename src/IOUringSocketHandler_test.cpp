@@ -37,7 +37,13 @@
 
 #include <gtest/gtest.h>
 
-class IOUringSocketHandlerTest : public testing::Test {
+// Test all combinations of queue_depth and messages
+struct TestParam {
+    int queue_depth;
+    int numMessages;
+};
+
+class IOUringSocketHandlerTest : public ::testing::TestWithParam<TestParam> {
 public:
     bool IsIouringEnabled() {
         return IOUringSocketHandler::isIouringEnabled();
@@ -55,11 +61,11 @@ protected:
     bool CreateServerSocket();
     std::unique_ptr<IOUringSocketHandler> handler_;
     void InitializeHandler(int socket_fd = 1);
-    int queue_depth_ = 256;
+    // Default queue depth
+    int queue_depth_ = 1;
     int sock_recv_;
     std::string socket_path_;
     const int kMessageSize = 4096;
-    const int kNumMessages = 100;
     std::vector<std::string> sent_messages; // Store sent messages for comparison
 };
 
@@ -87,7 +93,7 @@ bool IOUringSocketHandlerTest::CreateServerSocket() {
 
     int on = 1;
     if (setsockopt(sock_recv, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on))) {
-        return -1;
+        return false;
     }
 
     sock_recv_ = sock_recv;
@@ -153,7 +159,8 @@ TEST_F(IOUringSocketHandlerTest, MultipleAllocateAndRegisterBuffers) {
 }
 
 void IOUringSocketHandlerTest::SendMsg(int sock_send, const bool non_block) {
-   for (int i = 0; i < kNumMessages; ++i) {
+   const TestParam params = GetParam();
+   for (int i = 0; i < params.numMessages; ++i) {
      std::string message = generateRandomString(kMessageSize);
 
      sent_messages.push_back(message);
@@ -207,15 +214,16 @@ void IOUringSocketHandlerTest::SendMsg(int sock_send, const bool non_block) {
 void IOUringSocketHandlerTest::ReceiveThreaduring(int sock_recv) {
     std::unique_ptr<IOUringSocketHandler> uring_listener;
     uring_listener = std::make_unique<IOUringSocketHandler>(sock_recv);
-    ASSERT_TRUE(uring_listener->SetupIoUring(queue_depth_));
+    const TestParam params = GetParam();
+    ASSERT_TRUE(uring_listener->SetupIoUring(params.queue_depth));
     uring_listener->AllocateAndRegisterBuffers(
-        queue_depth_, kMessageSize);
+        params.queue_depth, kMessageSize);
 
     ASSERT_TRUE(uring_listener->EnqueueMultishotRecvmsg());
 
     long long received_messages = 0;
     int index = 0;
-    while (received_messages < kNumMessages) {
+    while (received_messages < params.numMessages) {
         struct ucred* cred = nullptr;
         void* this_recv = nullptr;
         size_t len = 0;
@@ -244,7 +252,7 @@ void IOUringSocketHandlerTest::ReceiveThreaduring(int sock_recv) {
     }
 }
 
-TEST_F(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
+TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
   if (!IsIouringEnabled()) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
@@ -265,9 +273,12 @@ TEST_F(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
   for (auto& thread : send_threads) {
     thread.join();
   }
+  close(sock_send);
+  close(sock_recv_);
+  unlink(socket_path_.c_str());
 }
 
-TEST_F(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
+TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
   if (!IsIouringEnabled()) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
@@ -288,11 +299,38 @@ TEST_F(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
 
   std::vector<std::thread> send_threads;
   send_threads.emplace_back([this, sock_send](){ SendMsg(sock_send, true); });
+
   ReceiveThreaduring(sock_recv_);
   for (auto& thread : send_threads) {
     thread.join();
   }
+
+  close(sock_send);
+  close(sock_recv_);
+  unlink(socket_path_.c_str());
 }
+
+std::vector<TestParam> GetConfigs() {
+    std::vector<TestParam> testParams;
+
+    std::vector<int> queue_depth = {1, 8, 16, 32, 64, 128, 256, 512};
+    std::vector<int> num_messages = {1, 100, 250, 500, 1000, 1500, 2000, 5000};
+
+    // This will test 64 combinations
+    for (auto q_depth : queue_depth) {
+      for (auto n_messages : num_messages) {
+        TestParam param;
+        param.queue_depth = q_depth;
+        param.numMessages = n_messages;
+        testParams.push_back(std::move(param));
+      }
+    }
+
+    return testParams;
+}
+
+INSTANTIATE_TEST_SUITE_P(Io, IOUringSocketHandlerTest,
+                         ::testing::ValuesIn(GetConfigs()));
 
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
