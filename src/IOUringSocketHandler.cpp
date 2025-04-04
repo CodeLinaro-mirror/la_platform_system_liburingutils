@@ -60,7 +60,12 @@ bool IOUringSocketHandler::isIouringSupportedByKernel() {
 IOUringSocketHandler::IOUringSocketHandler(int socket_fd) : socket_(socket_fd) {}
 
 IOUringSocketHandler::~IOUringSocketHandler() {
+    if (registered_ring_fd_) {
+        io_uring_unregister_ring_fd(&mCtx->ring);
+    }
+
     DeRegisterBuffers();
+
     if (ring_setup_) {
         io_uring_queue_exit(&mCtx->ring);
     }
@@ -70,6 +75,7 @@ bool IOUringSocketHandler::EnqueueMultishotRecvmsg() {
     struct io_uring_sqe* sqe = io_uring_get_sqe(&mCtx->ring);
     memset(&msg, 0, sizeof(msg));
     msg.msg_controllen = control_len_;
+
     io_uring_prep_recvmsg_multishot(sqe, socket_, &msg, 0);
     sqe->flags |= IOSQE_BUFFER_SELECT;
     sqe->buf_group = bgid_;
@@ -90,6 +96,7 @@ bool IOUringSocketHandler::AllocateAndRegisterBuffers(size_t num_buffers, size_t
         std::unique_ptr<uint8_t[]> buffer = std::make_unique<uint8_t[]>(buffer_size_);
         buffers_.push_back(std::move(buffer));
     }
+
     return RegisterBuffers();
 }
 
@@ -142,6 +149,14 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
     }
 
     ring_setup_ = true;
+
+    ret = io_uring_register_ring_fd(&mCtx->ring);
+    if (ret < 0) {
+        LOG(ERROR) << "io_uring_register_ring_fd failed: " << ret;
+    } else {
+        registered_ring_fd_ = true;
+    }
+
     return true;
 }
 

@@ -170,5 +170,6 @@ private:
     const int bgid_ = 7;
     struct io_uring_buf_ring* br_;
     bool registered_buffers_ = false;
+    bool registered_ring_fd_ = false;
     bool ring_setup_ = false;
 };
