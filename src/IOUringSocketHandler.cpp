@@ -40,11 +40,11 @@
 #include <android-base/logging.h>
 #include <android-base/scopeguard.h>
 
-bool IOUringSocketHandler::isIouringEnabled() {
-    return isIouringSupportedByKernel();
+bool IOUringSocketHandler::IsIouringSupported() {
+    return IsIouringSupportedByKernel();
 }
 
-bool IOUringSocketHandler::isIouringSupportedByKernel() {
+bool IOUringSocketHandler::IsIouringSupportedByKernel() {
     struct utsname uts {};
     unsigned int major, minor;
 
