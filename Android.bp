@@ -81,3 +81,37 @@ cc_benchmark {
         "-Werror",
     ],
 }
+
+cc_benchmark {
+    name: "IOUringSocketHandlerReceiver",
+    srcs: ["src/IOUringSocketHandlerReceiver.cpp"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+    static_libs: [
+        "liburing",
+        "liburingutils",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+cc_benchmark {
+    name: "IOUringSocketHandlerSender",
+    srcs: ["src/IOUringSocketHandlerSender.cpp"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+    static_libs: [
+        "liburing",
+        "liburingutils",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
