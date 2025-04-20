@@ -138,10 +138,11 @@ public:
     // return: true if io_uring is supported by the kernel, false otherwise.
     //
     // This function checks if the io_uring feature is supported by the underlying Linux kernel.
-    static bool isIouringEnabled();
+    // Only kernel with 6.1+ are supported.
+    static bool IsIouringSupported();
 
 private:
-    static bool isIouringSupportedByKernel();
+    static bool IsIouringSupportedByKernel();
     // Register buffers with io_uring
     //
     // return: true on success, false on failure (e.g., if io_uring_register_buffers fails).
@@ -170,5 +171,6 @@ private:
     const int bgid_ = 7;
     struct io_uring_buf_ring* br_;
     bool registered_buffers_ = false;
+    bool registered_ring_fd_ = false;
     bool ring_setup_ = false;
 };
