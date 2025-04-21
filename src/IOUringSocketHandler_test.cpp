@@ -45,8 +45,8 @@ struct TestParam {
 
 class IOUringSocketHandlerTest : public ::testing::TestWithParam<TestParam> {
 public:
-    bool IsIouringEnabled() {
-        return IOUringSocketHandler::isIouringEnabled();
+    bool IsIouringSupported() {
+        return IOUringSocketHandler::IsIouringSupported();
     }
     void SendMsg(int sock_send, const bool non_block);
 
@@ -121,7 +121,7 @@ void IOUringSocketHandlerTest::InitializeHandler(int socket_fd) {
 }
 
 TEST_F(IOUringSocketHandlerTest, SetupIoUring) {
-    if (!IsIouringEnabled()) {
+    if (!IsIouringSupported()) {
         GTEST_SKIP() << "io_uring not supported. Skipping Test.";
     }
     InitializeHandler();
@@ -129,7 +129,7 @@ TEST_F(IOUringSocketHandlerTest, SetupIoUring) {
 }
 
 TEST_F(IOUringSocketHandlerTest, AllocateAndRegisterBuffers) {
-    if (!IsIouringEnabled()) {
+    if (!IsIouringSupported()) {
         GTEST_SKIP() << "io_uring not supported. Skipping Test.";
     }
     InitializeHandler();
@@ -138,7 +138,7 @@ TEST_F(IOUringSocketHandlerTest, AllocateAndRegisterBuffers) {
 }
 
 TEST_F(IOUringSocketHandlerTest, MultipleAllocateAndRegisterBuffers) {
-    if (!IsIouringEnabled()) {
+    if (!IsIouringSupported()) {
         GTEST_SKIP() << "io_uring not supported. Skipping Test.";
     }
     InitializeHandler();
@@ -253,7 +253,7 @@ void IOUringSocketHandlerTest::ReceiveThreaduring(int sock_recv) {
 }
 
 TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
-  if (!IsIouringEnabled()) {
+  if (!IsIouringSupported()) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
   ASSERT_TRUE(CreateServerSocket());
@@ -279,7 +279,7 @@ TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
 }
 
 TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
-  if (!IsIouringEnabled()) {
+  if (!IsIouringSupported()) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
   ASSERT_TRUE(CreateServerSocket());
