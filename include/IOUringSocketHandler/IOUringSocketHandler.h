@@ -173,4 +173,12 @@ private:
     bool registered_buffers_ = false;
     bool registered_ring_fd_ = false;
     bool ring_setup_ = false;
+
+    // Vector of cqe entries obtained after peek.
+    std::vector<struct io_uring_cqe*> cqe_vector_;
+    // Count of cqe entries which are not consumed yet.
+    int active_count_ = 0;
+    // Index into the cqe_vector_ to process the entries
+    // which are not consumed yet.
+    int active_index_ = -1;
 };

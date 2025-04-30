@@ -78,6 +78,7 @@ bool IOUringSocketHandler::EnqueueMultishotRecvmsg() {
 
     io_uring_prep_recvmsg_multishot(sqe, socket_, &msg, 0);
     sqe->flags |= IOSQE_BUFFER_SELECT;
+
     sqe->buf_group = bgid_;
     int ret = io_uring_submit(&mCtx->ring);
     if (ret < 0) {
@@ -97,6 +98,7 @@ bool IOUringSocketHandler::AllocateAndRegisterBuffers(size_t num_buffers, size_t
         buffers_.push_back(std::move(buffer));
     }
 
+    cqe_vector_.resize(num_buffers_);
     return RegisterBuffers();
 }
 
@@ -135,10 +137,9 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
 
     // COOP_TASKRUN - Do not send IPI to process
     // SINGLE_ISSUER - Only one thread is doing the work on the ring
-    // TASKRUN_FLAG - we use peek_cqe - Hence, trigger task work if required
     // DEFER_TASKRUN - trigger task work when CQE is explicitly polled
     params.flags |= (IORING_SETUP_COOP_TASKRUN | IORING_SETUP_SINGLE_ISSUER |
-                     IORING_SETUP_TASKRUN_FLAG | IORING_SETUP_DEFER_TASKRUN);
+                     IORING_SETUP_DEFER_TASKRUN);
 
     int ret = io_uring_queue_init_params(queue_size + 1, &mCtx->ring, &params);
     if (ret) {
@@ -155,6 +156,13 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
         LOG(ERROR) << "io_uring_register_ring_fd failed: " << ret;
     } else {
         registered_ring_fd_ = true;
+    }
+
+    unsigned int values[2];
+    values[0] = values[1] = 1;
+    ret = io_uring_register_iowq_max_workers(&mCtx->ring, values);
+    if (ret) {
+        LOG(ERROR) << "io_uring_register_iowq_max_workers failed: " << ret;
     }
 
     return true;
@@ -182,73 +190,93 @@ void IOUringSocketHandler::ReleaseBuffer() {
 
 void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, struct ucred** cred) {
   while (true) {
-      // Try to get the data if CQE is already present in the ring buffer.
-      // Note: Since IORING_SETUP_TASKRUN_FLAG flag is set, this will trigger
-      // a task run if there are no outstanding CQEs to be reaped.
-      if (io_uring_peek_cqe(&mCtx->ring, &cqe) < 0) {
-          int ret = io_uring_wait_cqe(&mCtx->ring, &cqe);
-          if (ret) {
-              EnqueueMultishotRecvmsg();
-              continue;
-          }
-      }
-
-      bool cqe_f_buffer = (cqe->flags & IORING_CQE_F_BUFFER);
-
-      // A failure here would most likely be related to ENOBUFS.
-      // However, for every failure, we need to re-arm the multishot sqe.
-      if ((cqe->res < 0) || !cqe_f_buffer) {
-          // No buffers were selected from registered buffers even
-          // though we had valid payload.
-          if ((cqe->res > 0) && !cqe_f_buffer) {
-              LOG(ERROR) << "No buffers selected. cqe->res: " << cqe->res
-                         << " cqe_flags: " << cqe->flags;
-          }
-          if (cqe->res != -ENOBUFS) {
-              LOG(ERROR) << "cqe failed with error: " << cqe->res;
-          }
-          io_uring_cqe_seen(&mCtx->ring, cqe);
+    if (active_count_ > 0) {
+      // Consume next CQE from the existing active batch
+      cqe = cqe_vector_[active_index_];
+      active_count_ -= 1;
+      active_index_ += 1;
+    } else {
+      // No active batch, try to get new CQEs
+      active_index_ = 0;
+      // Try to peek a batch without blocking
+      int count = io_uring_peek_batch_cqe(&mCtx->ring, cqe_vector_.data(), num_buffers_);
+      if (count > 0 ) {
+        // Peek successful, store the count and process the first CQE now
+        active_count_ = count;
+        cqe = cqe_vector_[active_index_]; // Get the first one (index 0)
+        active_count_ -= 1;
+        active_index_ += 1;
+      } else {
+        // No batch is active
+        active_index_ = -1;
+        active_count_ = 0;
+        // Peek failed (no CQEs ready), block waiting for a single CQE
+        // Since DEFER_TASK_RUN flag is set for the ring, this
+        // will trigger the task and initiate the receive of packets
+        int ret = io_uring_wait_cqe(&mCtx->ring, &cqe);
+        if (ret) {
           EnqueueMultishotRecvmsg();
           continue;
-      }
-
-      // Pick the buffer-id where the payload data is sent.
-      active_buffer_id_ = cqe->flags >> IORING_CQE_BUFFER_SHIFT;
-
-      void* this_recv = buffers_[active_buffer_id_].get();
-      struct io_uring_recvmsg_out* out = io_uring_recvmsg_validate(this_recv, cqe->res, &msg);
-
-      if (!out) {
-          ReleaseBuffer();
-          continue;
-      }
-
-      // Fetch ucred control data from cmsg
-      struct cmsghdr* cmsg;
-      cmsg = io_uring_recvmsg_cmsg_firsthdr(out, &msg);
-
-      struct ucred* cr = nullptr;
-      while (cmsg != nullptr) {
-          if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_CREDENTIALS) {
-              cr = (struct ucred*)CMSG_DATA(cmsg);
-              break;
-          }
-          cmsg = io_uring_recvmsg_cmsg_nexthdr(out, &msg, cmsg);
-      }
-
-      *payload = io_uring_recvmsg_payload(out, &msg);
-      payload_len = io_uring_recvmsg_payload_length(out, cqe->res, &msg);
-      *cred = cr;
-
-      // We have the valid data. Return it to the client.
-      // Note: We don't check "cred" pointer as senders can just send
-      // payload without credentials. It is up to the caller on how
-      // to handle it.
-      if ((*payload != nullptr) && (payload_len > 0)) {
-          break;
-      } else {
-          // Release the buffer and re-check the CQE buffers in the ring.
-          ReleaseBuffer();
+        }
       }
     }
+
+    bool cqe_f_buffer = (cqe->flags & IORING_CQE_F_BUFFER);
+
+    // A failure here would most likely be related to ENOBUFS.
+    // However, for every failure, we need to re-arm the multishot sqe.
+    if ((cqe->res < 0) || !cqe_f_buffer) {
+      // No buffers were selected from registered buffers even
+      // though we had valid payload.
+      if ((cqe->res > 0) && !cqe_f_buffer) {
+        LOG(ERROR) << "No buffers selected. cqe->res: " << cqe->res
+                   << " cqe_flags: " << cqe->flags;
+      }
+      if (cqe->res != -ENOBUFS) {
+        LOG(ERROR) << "cqe failed with error: " << cqe->res;
+      }
+      io_uring_cqe_seen(&mCtx->ring, cqe);
+      EnqueueMultishotRecvmsg();
+      continue;
+    }
+
+    // Pick the buffer-id where the payload data is sent.
+    active_buffer_id_ = cqe->flags >> IORING_CQE_BUFFER_SHIFT;
+
+    void* this_recv = buffers_[active_buffer_id_].get();
+    struct io_uring_recvmsg_out* out = io_uring_recvmsg_validate(this_recv, cqe->res, &msg);
+
+    if (!out) {
+      ReleaseBuffer();
+      continue;
+    }
+
+    // Fetch ucred control data from cmsg
+    struct cmsghdr* cmsg;
+    cmsg = io_uring_recvmsg_cmsg_firsthdr(out, &msg);
+
+    struct ucred* cr = nullptr;
+    while (cmsg != nullptr) {
+      if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_CREDENTIALS) {
+        cr = (struct ucred*)CMSG_DATA(cmsg);
+        break;
+      }
+      cmsg = io_uring_recvmsg_cmsg_nexthdr(out, &msg, cmsg);
+    }
+
+    *payload = io_uring_recvmsg_payload(out, &msg);
+    payload_len = io_uring_recvmsg_payload_length(out, cqe->res, &msg);
+    *cred = cr;
+
+    // We have the valid data. Return it to the client.
+    // Note: We don't check "cred" pointer as senders can just send
+    // payload without credentials. It is up to the caller on how
+    // to handle it.
+    if ((*payload != nullptr) && (payload_len > 0)) {
+      break;
+    } else {
+      // Release the buffer and re-check the CQE buffers in the ring.
+      ReleaseBuffer();
+    }
+  }
 }
