@@ -41,6 +41,7 @@
 struct TestParam {
     int queue_depth;
     int numMessages;
+    int messageSize;
 };
 
 class IOUringSocketHandlerTest : public ::testing::TestWithParam<TestParam> {
@@ -65,7 +66,6 @@ protected:
     int queue_depth_ = 1;
     int sock_recv_;
     std::string socket_path_;
-    const int kMessageSize = 4096;
     std::vector<std::string> sent_messages; // Store sent messages for comparison
 };
 
@@ -161,7 +161,7 @@ TEST_F(IOUringSocketHandlerTest, MultipleAllocateAndRegisterBuffers) {
 void IOUringSocketHandlerTest::SendMsg(int sock_send, const bool non_block) {
    const TestParam params = GetParam();
    for (int i = 0; i < params.numMessages; ++i) {
-     std::string message = generateRandomString(kMessageSize);
+     std::string message = generateRandomString(params.messageSize);
 
      sent_messages.push_back(message);
      struct ucred cred;
@@ -172,7 +172,7 @@ void IOUringSocketHandlerTest::SendMsg(int sock_send, const bool non_block) {
 
      struct iovec iov_send;
      iov_send.iov_base = const_cast<char*>(message.data());
-     iov_send.iov_len = kMessageSize;
+     iov_send.iov_len = params.messageSize;
 
      struct msghdr msg_send;
      memset(&msg_send, 0, sizeof(msg_send));
@@ -217,7 +217,7 @@ void IOUringSocketHandlerTest::ReceiveThreaduring(int sock_recv) {
     const TestParam params = GetParam();
     ASSERT_TRUE(uring_listener->SetupIoUring(params.queue_depth));
     uring_listener->AllocateAndRegisterBuffers(
-        params.queue_depth, kMessageSize);
+        params.queue_depth, params.messageSize);
 
     ASSERT_TRUE(uring_listener->EnqueueMultishotRecvmsg());
 
@@ -311,22 +311,26 @@ TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
 }
 
 std::vector<TestParam> GetConfigs() {
-    std::vector<TestParam> testParams;
+  std::vector<TestParam> testParams;
 
-    std::vector<int> queue_depth = {1, 8, 16, 32, 64, 128, 256, 512};
-    std::vector<int> num_messages = {1, 100, 250, 500, 1000, 1500, 2000, 5000};
+  std::vector<int> queue_depth = {1, 8, 16, 32, 64, 128, 256, 512};
+  std::vector<int> num_messages = {1, 100, 250, 500, 1000, 1500, 2000, 5000};
+  std::vector<int> message_sizes = {1, 100, 520, 1024, 2042, 3168, 4068, 4096};
 
-    // This will test 64 combinations
+  // This will test 512 combinations
+  for (auto message_size: message_sizes) {
     for (auto q_depth : queue_depth) {
       for (auto n_messages : num_messages) {
         TestParam param;
         param.queue_depth = q_depth;
         param.numMessages = n_messages;
+        param.messageSize = message_size;
         testParams.push_back(std::move(param));
       }
     }
+  }
 
-    return testParams;
+  return testParams;
 }
 
 INSTANTIATE_TEST_SUITE_P(Io, IOUringSocketHandlerTest,
