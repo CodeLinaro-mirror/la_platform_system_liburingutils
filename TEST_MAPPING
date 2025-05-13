@@ -1,0 +1,13 @@
+{
+    "presubmit": [
+        { "name": "IOUringSocketHandler_tests" }
+    ],
+    "postsubmit": [
+        { "name": "IOUringSocketHandler_tests" }
+    ],
+    "kernel-presubmit": [
+        {
+            "name": "IOUringSocketHandler_tests"
+        }
+    ]
+}
