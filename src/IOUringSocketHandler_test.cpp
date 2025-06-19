@@ -56,7 +56,7 @@ protected:
     }
     void TearDown() override {
         close(sock_recv_);
-        unlink(socket_path_.c_str());
+        close(sock_send_);
     }
     void ReceiveThreaduring(int sock_recv);
     bool CreateServerSocket();
@@ -65,39 +65,34 @@ protected:
     // Default queue depth
     int queue_depth_ = 1;
     int sock_recv_;
-    std::string socket_path_;
+    int sock_send_;
+    int socks[2];
     std::vector<std::string> sent_messages; // Store sent messages for comparison
 };
 
 bool IOUringSocketHandlerTest::CreateServerSocket() {
-    int sock_recv = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (sock_recv < 0) {
-        PLOG(ERROR) << "socket failed";
-        return false;
-    }
-
-    std::string tmp_path = android::base::GetExecutableDirectory();
-    std::string socket_path = tmp_path + "/temp.sock";
-    struct sockaddr_un addr_recv;
-    memset(&addr_recv, 0, sizeof(addr_recv));
-    addr_recv.sun_family = AF_UNIX;
-    strcpy(addr_recv.sun_path, socket_path.c_str());
-
-    unlink(socket_path.c_str()); // Remove existing socket file if any
-
-    if (bind(sock_recv, (struct sockaddr*)&addr_recv, sizeof(addr_recv)) < 0) {
-        PLOG(ERROR) << "bind failed";
-        close(sock_recv);
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, socks) < 0) {
+        PLOG(ERROR) << "socketpair failed";
         return false;
     }
 
     int on = 1;
-    if (setsockopt(sock_recv, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on))) {
+    if (setsockopt(socks[0], SOL_SOCKET, SO_PASSCRED, &on, sizeof(on)) != 0) {
+        PLOG(ERROR) << "setsockopt SO_PASSCRED failed for socks[0]";
+        close(socks[0]);
+        close(socks[1]);
         return false;
     }
 
-    sock_recv_ = sock_recv;
-    socket_path_ = socket_path;
+    if (setsockopt(socks[1], SOL_SOCKET, SO_PASSCRED, &on, sizeof(on)) != 0) {
+        PLOG(ERROR) << "setsockopt SO_PASSCRED failed for socks[1]";
+        close(socks[0]);
+        close(socks[1]);
+        return false;
+    }
+
+    sock_recv_ = socks[0];
+    sock_send_ = socks[1];
     return true;
 }
 
@@ -257,25 +252,14 @@ TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrity) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
   ASSERT_TRUE(CreateServerSocket());
-  int sock_send = socket(AF_UNIX, SOCK_DGRAM, 0);
-  ASSERT_GT(sock_send, 0);
-
-  struct sockaddr_un addr_send;
-  memset(&addr_send, 0, sizeof(addr_send));
-  addr_send.sun_family = AF_UNIX;
-  strcpy(addr_send.sun_path, socket_path_.c_str()); // Connect to the receiver
-
-  ASSERT_EQ(connect(sock_send, (struct sockaddr*)&addr_send, sizeof(addr_send)), 0);
-
   std::vector<std::thread> send_threads;
-  send_threads.emplace_back([this, sock_send](){ SendMsg(sock_send, false); });
+  send_threads.emplace_back([this](){ SendMsg(sock_send_, false); });
   ReceiveThreaduring(sock_recv_);
   for (auto& thread : send_threads) {
     thread.join();
   }
-  close(sock_send);
+  close(sock_send_);
   close(sock_recv_);
-  unlink(socket_path_.c_str());
 }
 
 TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
@@ -283,31 +267,19 @@ TEST_P(IOUringSocketHandlerTest, RecvmsgDataIntegrityNonBlockingSend) {
       GTEST_SKIP() << "io_uring not supported. Skipping Test.";
   }
   ASSERT_TRUE(CreateServerSocket());
-  int sock_send = socket(AF_UNIX, SOCK_DGRAM, 0);
-  ASSERT_GT(sock_send, 0);
-
-  int flags = fcntl(sock_send, F_GETFL, 0);
-  // Set O_NONBLOCK
-  ASSERT_NE(fcntl(sock_send, F_SETFL, flags | O_NONBLOCK), -1);
-
-  struct sockaddr_un addr_send;
-  memset(&addr_send, 0, sizeof(addr_send));
-  addr_send.sun_family = AF_UNIX;
-  strcpy(addr_send.sun_path, socket_path_.c_str()); // Connect to the receiver
-
-  ASSERT_EQ(connect(sock_send, (struct sockaddr*)&addr_send, sizeof(addr_send)), 0);
+  int flags = fcntl(sock_send_, F_GETFL, 0);
+  ASSERT_NE(fcntl(sock_send_, F_SETFL, flags | O_NONBLOCK), -1);
 
   std::vector<std::thread> send_threads;
-  send_threads.emplace_back([this, sock_send](){ SendMsg(sock_send, true); });
+  send_threads.emplace_back([this](){ SendMsg(sock_send_, true); });
 
   ReceiveThreaduring(sock_recv_);
   for (auto& thread : send_threads) {
     thread.join();
   }
 
-  close(sock_send);
+  close(sock_send_);
   close(sock_recv_);
-  unlink(socket_path_.c_str());
 }
 
 std::vector<TestParam> GetConfigs() {
