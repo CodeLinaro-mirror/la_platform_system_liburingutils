@@ -48,6 +48,7 @@ cc_library {
 cc_test {
     name: "IOUringSocketHandler_tests",
     test_suites: ["device-tests"],
+    require_root: true,
     srcs: [
         "src/IOUringSocketHandler_test.cpp",
     ],
