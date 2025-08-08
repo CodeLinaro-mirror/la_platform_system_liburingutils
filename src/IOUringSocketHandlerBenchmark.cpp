@@ -131,7 +131,6 @@ bool receiveThreaduring(int sock_recv, int num_threads, long long& total_bytes_r
     }
 
     long long received_messages = 0;
-    auto start_time = std::chrono::high_resolution_clock::now();
     long long total_latency = 0;
 
     while (received_messages < num_threads * NUM_MESSAGES_PER_THREAD) {
@@ -158,7 +157,6 @@ bool receiveThreaduring(int sock_recv, int num_threads, long long& total_bytes_r
         }
     }
 
-    auto end_time = std::chrono::high_resolution_clock::now();
     average_latency = static_cast<double>(total_latency) / received_messages;
     return true;
 }
@@ -188,7 +186,6 @@ void receiveThread(int sock_recv, int num_threads, long long& total_bytes_receiv
     pfd.events = POLLIN;
 
     long long received_messages = 0;
-    auto start_time = std::chrono::high_resolution_clock::now();
     long long total_latency = 0;
 
     while (received_messages < num_threads * NUM_MESSAGES_PER_THREAD) {
@@ -209,7 +206,6 @@ void receiveThread(int sock_recv, int num_threads, long long& total_bytes_receiv
         }
     }
 
-    auto end_time = std::chrono::high_resolution_clock::now();
     average_latency = static_cast<double>(total_latency) / received_messages;
 }
 
