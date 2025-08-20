@@ -66,7 +66,6 @@ bool receiveThreaduring(int sock_recv, int num_threads, uint64_t& total_bytes_re
     }
 
     long long received_messages = 0;
-    auto start_time = std::chrono::high_resolution_clock::now();
     long long total_latency = 0;
 
     while (received_messages < num_threads * NUM_MESSAGES_PER_THREAD) {
@@ -93,7 +92,6 @@ bool receiveThreaduring(int sock_recv, int num_threads, uint64_t& total_bytes_re
         }
     }
 
-    auto end_time = std::chrono::high_resolution_clock::now();
     average_latency = static_cast<double>(total_latency) / received_messages;
     return true;
 }
@@ -123,7 +121,6 @@ void receiveThread(int sock_recv, int num_threads, uint64_t& total_bytes_receive
     pfd.events = POLLIN;
 
     long long received_messages = 0;
-    auto start_time = std::chrono::high_resolution_clock::now();
     long long total_latency = 0;
 
     while (received_messages < num_threads * NUM_MESSAGES_PER_THREAD) {
@@ -144,7 +141,6 @@ void receiveThread(int sock_recv, int num_threads, uint64_t& total_bytes_receive
         }
     }
 
-    auto end_time = std::chrono::high_resolution_clock::now();
     average_latency = static_cast<double>(total_latency) / received_messages;
 }
 
@@ -185,7 +181,6 @@ static void SocketBenchMark(benchmark::State& state, const bool io_uring) {
     }
 
     const size_t num_sender_threads = state.range(0);
-    const size_t blocking = state.range(1);
     uint64_t total_bytes_received = 0;
     double average_latency = 0;
     state.ResumeTiming();
