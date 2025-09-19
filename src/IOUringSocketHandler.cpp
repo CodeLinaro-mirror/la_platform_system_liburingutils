@@ -53,8 +53,8 @@ bool IOUringSocketHandler::IsIouringSupportedByKernel() {
         return false;
     }
 
-    // We will only support kernels from 6.1 and higher.
-    return major > 6 || (major == 6 && minor >= 1);
+    // We will only support kernels from 6.6 and higher.
+    return major > 6 || (major == 6 && minor >= 6);
 }
 
 IOUringSocketHandler::IOUringSocketHandler(int socket_fd) : socket_(socket_fd) {}
@@ -80,7 +80,12 @@ bool IOUringSocketHandler::EnqueueMultishotRecvmsg() {
     sqe->flags |= IOSQE_BUFFER_SELECT;
 
     sqe->buf_group = bgid_;
-    int ret = io_uring_submit(&mCtx->ring);
+    int ret;
+
+    do {
+        ret = io_uring_submit(&mCtx->ring);
+    } while ((ret == -EINTR) || (ret == -EAGAIN));
+
     if (ret < 0) {
         LOG(ERROR) << "EnqueueMultishotRecvmsg failed: ret: " << ret;
         return false;
