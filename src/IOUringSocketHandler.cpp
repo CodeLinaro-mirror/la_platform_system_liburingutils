@@ -172,6 +172,9 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
         LOG(ERROR) << "io_uring_register_iowq_max_workers failed: " << ret;
     }
 
+    // Disable setting iowait - see http://b/297114355#comment34
+    io_uring_set_iowait(&mCtx->ring, false);
+
     return true;
 }
 
@@ -220,8 +223,8 @@ void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, stru
         // Peek failed (no CQEs ready), block waiting for a single CQE
         // Since DEFER_TASK_RUN flag is set for the ring, this
         // will trigger the task and initiate the receive of packets
-	//
-	// We shouldn't re-queue SQE entry - see b/430396651
+        //
+        // We shouldn't re-queue SQE entry - see b/430396651
         int ret = io_uring_wait_cqe(&mCtx->ring, &cqe);
         if (ret) {
           continue;
