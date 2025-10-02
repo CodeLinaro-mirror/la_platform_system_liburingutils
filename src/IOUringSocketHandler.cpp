@@ -38,10 +38,12 @@
 #include <IOUringSocketHandler/IOUringSocketHandler.h>
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android-base/scopeguard.h>
 
 bool IOUringSocketHandler::IsIouringSupported() {
-    return IsIouringSupportedByKernel();
+    return (IsIouringSupportedByKernel() &&
+	    !(android::base::GetBoolProperty("ro.config.low_ram", false)));
 }
 
 bool IOUringSocketHandler::IsIouringSupportedByKernel() {
