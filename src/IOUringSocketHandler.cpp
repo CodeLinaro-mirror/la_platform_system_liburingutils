@@ -213,9 +213,10 @@ void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, stru
         // Peek failed (no CQEs ready), block waiting for a single CQE
         // Since DEFER_TASK_RUN flag is set for the ring, this
         // will trigger the task and initiate the receive of packets
+	//
+	// We shouldn't re-queue SQE entry - see b/430396651
         int ret = io_uring_wait_cqe(&mCtx->ring, &cqe);
         if (ret) {
-          EnqueueMultishotRecvmsg();
           continue;
         }
       }
