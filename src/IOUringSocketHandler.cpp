@@ -38,10 +38,12 @@
 #include <IOUringSocketHandler/IOUringSocketHandler.h>
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android-base/scopeguard.h>
 
 bool IOUringSocketHandler::IsIouringSupported() {
-    return IsIouringSupportedByKernel();
+    return (IsIouringSupportedByKernel() &&
+	    !(android::base::GetBoolProperty("ro.config.low_ram", false)));
 }
 
 bool IOUringSocketHandler::IsIouringSupportedByKernel() {
@@ -53,8 +55,8 @@ bool IOUringSocketHandler::IsIouringSupportedByKernel() {
         return false;
     }
 
-    // We will only support kernels from 6.1 and higher.
-    return major > 6 || (major == 6 && minor >= 1);
+    // We will only support kernels from 6.6 and higher.
+    return major > 6 || (major == 6 && minor >= 6);
 }
 
 IOUringSocketHandler::IOUringSocketHandler(int socket_fd) : socket_(socket_fd) {}
@@ -80,7 +82,12 @@ bool IOUringSocketHandler::EnqueueMultishotRecvmsg() {
     sqe->flags |= IOSQE_BUFFER_SELECT;
 
     sqe->buf_group = bgid_;
-    int ret = io_uring_submit(&mCtx->ring);
+    int ret;
+
+    do {
+        ret = io_uring_submit(&mCtx->ring);
+    } while ((ret == -EINTR) || (ret == -EAGAIN));
+
     if (ret < 0) {
         LOG(ERROR) << "EnqueueMultishotRecvmsg failed: ret: " << ret;
         return false;
@@ -165,6 +172,9 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
         LOG(ERROR) << "io_uring_register_iowq_max_workers failed: " << ret;
     }
 
+    // Disable setting iowait - see http://b/297114355#comment34
+    io_uring_set_iowait(&mCtx->ring, false);
+
     return true;
 }
 
@@ -213,8 +223,8 @@ void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, stru
         // Peek failed (no CQEs ready), block waiting for a single CQE
         // Since DEFER_TASK_RUN flag is set for the ring, this
         // will trigger the task and initiate the receive of packets
-	//
-	// We shouldn't re-queue SQE entry - see b/430396651
+        //
+        // We shouldn't re-queue SQE entry - see b/430396651
         int ret = io_uring_wait_cqe(&mCtx->ring, &cqe);
         if (ret) {
           continue;
