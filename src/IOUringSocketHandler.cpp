@@ -28,6 +28,10 @@
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <sys/eventfd.h>
+#include <poll.h>
+
+static constexpr uint64_t kShutdownTag = 0xDEADBEEFCAFE;
 
 #include <chrono>
 #include <thread>
@@ -62,6 +66,10 @@ bool IOUringSocketHandler::IsIouringSupportedByKernel() {
 IOUringSocketHandler::IOUringSocketHandler(int socket_fd) : socket_(socket_fd) {}
 
 IOUringSocketHandler::~IOUringSocketHandler() {
+    if (event_fd_ >= 0) {
+        close(event_fd_);
+    }
+
     if (registered_ring_fd_) {
         io_uring_unregister_ring_fd(&mCtx->ring);
     }
@@ -80,6 +88,7 @@ bool IOUringSocketHandler::EnqueueMultishotRecvmsg() {
 
     io_uring_prep_recvmsg_multishot(sqe, socket_, &msg, 0);
     sqe->flags |= IOSQE_BUFFER_SELECT;
+    sqe->user_data = 0;
 
     sqe->buf_group = bgid_;
     int ret;
@@ -165,6 +174,15 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
         registered_ring_fd_ = true;
     }
 
+    event_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (event_fd_ < 0) {
+        LOG(ERROR) << "eventfd creation failed: " << errno;
+        return false;
+    }
+    struct io_uring_sqe* event_sqe = io_uring_get_sqe(&mCtx->ring);
+    io_uring_prep_poll_add(event_sqe, event_fd_, POLLIN);
+    event_sqe->user_data = kShutdownTag; // Control eventfd
+
     unsigned int values[2];
     values[0] = values[1] = 1;
     ret = io_uring_register_iowq_max_workers(&mCtx->ring, values);
@@ -176,6 +194,14 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
     io_uring_set_iowait(&mCtx->ring, false);
 
     return true;
+}
+
+void IOUringSocketHandler::Stop() {
+    mStopped = true;
+    if (event_fd_ >= 0) {
+        uint64_t val = 1;
+        write(event_fd_, &val, sizeof(val));
+    }
 }
 
 void IOUringSocketHandler::ReleaseBuffer() {
@@ -200,6 +226,13 @@ void IOUringSocketHandler::ReleaseBuffer() {
 
 void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, struct ucred** cred) {
   while (true) {
+    if (mStopped) {
+      *payload = nullptr;
+      payload_len = 0;
+      *cred = nullptr;
+      return;
+    }
+
     if (active_count_ > 0) {
       // Consume next CQE from the existing active batch
       cqe = cqe_vector_[active_index_];
@@ -230,6 +263,12 @@ void IOUringSocketHandler::ReceiveData(void** payload, size_t& payload_len, stru
           continue;
         }
       }
+    }
+
+    // eventfd wake up
+    if (cqe->user_data == kShutdownTag) {
+        io_uring_cqe_seen(&mCtx->ring, cqe);
+        continue;
     }
 
     bool cqe_f_buffer = (cqe->flags & IORING_CQE_F_BUFFER);

@@ -153,6 +153,42 @@ TEST_F(IOUringSocketHandlerTest, MultipleAllocateAndRegisterBuffers) {
     EXPECT_FALSE(handler_->AllocateAndRegisterBuffers(5, 4096));
 }
 
+TEST_F(IOUringSocketHandlerTest, TestStopAPI) {
+    if (!IsIouringSupported()) {
+        GTEST_SKIP() << "io_uring not supported. Skipping Test.";
+    }
+    ASSERT_TRUE(CreateServerSocket());
+    InitializeHandler(sock_recv_);
+    ASSERT_TRUE(handler_->SetupIoUring(16));
+    handler_->AllocateAndRegisterBuffers(16, 4096);
+    ASSERT_TRUE(handler_->EnqueueMultishotRecvmsg());
+
+    std::atomic<bool> thread_started{false};
+    std::atomic<bool> thread_exited{false};
+    std::thread receive_thread([this, &thread_started, &thread_exited]() {
+        thread_started = true;
+        struct ucred* cred = nullptr;
+        void* this_recv = nullptr;
+        size_t len = 0;
+        // This should block until Stop is called
+        handler_->ReceiveData(&this_recv, len, &cred);
+
+        // After Stop is called, these should be nullptr/0
+        EXPECT_EQ(this_recv, nullptr);
+        EXPECT_EQ(len, 0);
+        EXPECT_EQ(cred, nullptr);
+
+        thread_exited = true;
+    });
+
+    while (!thread_started) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    handler_->Stop();
+    receive_thread.join();
+    EXPECT_TRUE(thread_exited);
+}
+
 void IOUringSocketHandlerTest::SendMsg(int sock_send, const bool non_block) {
    const TestParam params = GetParam();
    for (int i = 0; i < params.numMessages; ++i) {
