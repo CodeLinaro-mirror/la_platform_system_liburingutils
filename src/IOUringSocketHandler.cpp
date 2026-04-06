@@ -191,7 +191,11 @@ bool IOUringSocketHandler::SetupIoUring(int queue_size) {
     }
 
     // Disable setting iowait - see http://b/297114355#comment34
-    io_uring_set_iowait(&mCtx->ring, false);
+    ret = io_uring_set_iowait(&mCtx->ring, false);
+    if (ret < 0) {
+        LOG(ERROR) << "io_uring_set_iowait isn't supported by the kernel";
+        return false;
+    }
 
     return true;
 }
