@@ -17,6 +17,7 @@
 #pragma once
 
 #include <memory>
+#include <atomic>
 #include <vector>
 
 #include <liburing.h>
@@ -133,6 +134,12 @@ public:
     // when they are no longer needed.
     void ReceiveData(void** payload, size_t& payload_len, struct ucred** cred);
 
+    // Stop the socket handler and wake up any blocked I/O threads.
+    //
+    // This will trigger a write to the internal eventfd which will cause
+    // io_uring_wait_cqe to return and unblock the thread.
+    void Stop();
+
     // check if io_uring is supported
     //
     // return: true if io_uring is supported by the kernel, false otherwise.
@@ -166,6 +173,9 @@ private:
     int buffer_size_;
     int active_buffer_id_ = -1;
     struct io_uring_cqe* cqe;
+
+    std::atomic<bool> mStopped{false};
+    int event_fd_ = -1;
     // A constant buffer group id as we don't support multiple buffer groups
     // yet.
     const int bgid_ = 7;
